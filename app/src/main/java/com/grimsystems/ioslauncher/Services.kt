@@ -28,6 +28,7 @@ fun Context.passcodeSet() = settingsPrefs().getString("pin", null) != null
 
 /** Shared between the two services and the screens. Everything stays in memory on this phone. */
 object Hub {
+    var overlayOn = mutableStateOf(false)
     val alerts = mutableStateOf<List<Alert>>(emptyList())
     var listener: NotificationListenerService? = null
     var island: ((String) -> Unit)? = null
@@ -95,6 +96,7 @@ class Overlay : AccessibilityService() {
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_POWER_CONNECTED) }
         registerReceiver(screen, filter)
         addStrip()
+        Hub.overlayOn.value = true
     }
 
     private fun addStrip() {
@@ -111,7 +113,7 @@ class Overlay : AccessibilityService() {
         }
         val small = px(96)
         val root = FrameLayout(this)
-        root.addView(island, FrameLayout.LayoutParams(small, height - px(6), Gravity.CENTER))
+        root.addView(island, FrameLayout.LayoutParams(small, height - px(6), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = px(3) })
         fun resize(width: Int, text: String) {
             island.text = text
             island.layoutParams = (island.layoutParams as FrameLayout.LayoutParams).also { it.width = width }
@@ -126,7 +128,10 @@ class Overlay : AccessibilityService() {
         var x = 0f; var y = 0f; var done = false
         val shade = Runnable {
             done = true
-            if (!settingsPrefs().getBoolean("locked", false)) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            if (!settingsPrefs().getBoolean("locked", false)) {
+                shadeAllowedUntil = android.os.SystemClock.elapsedRealtime() + 15_000
+                performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            }
         }
         root.setOnTouchListener { view, e ->
             when (e.actionMasked) {
@@ -140,7 +145,7 @@ class Overlay : AccessibilityService() {
             }
             true
         }
-        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, height,
+        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, height + px(8),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
@@ -151,10 +156,30 @@ class Overlay : AccessibilityService() {
         strip = root
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    private var shadeAllowedUntil = 0L
+    private var replacedAt = 0L
+
+    /** If Android's own shade opens anyway, close it and show ours instead. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event.packageName != "com.android.systemui" || !settingsPrefs().getBoolean("replaceShade", true)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < shadeAllowedUntil || now - replacedAt < 800) return
+        // Leave Android's lock screen, volume, power and recent-apps windows alone.
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        val name = "${event.className} ${event.text.joinToString(" ")} ${event.contentDescription}".lowercase()
+        val quick = listOf("quick settings", "quicksettings", "control center", "controlcenter").any { it in name }
+        if (!quick && listOf("notification shade", "notificationshade", "notification panel", "notificationpanel").none { it in name }) return
+        replacedAt = now
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else performGlobalAction(GLOBAL_ACTION_BACK)
+        if (!settingsPrefs().getBoolean("locked", false))
+            main.postDelayed({ show(PanelActivity::class.java, if (quick) "control" else "alerts") }, 180)
+    }
     override fun onInterrupt() {}
     override fun onDestroy() {
         Hub.island = null
+        Hub.overlayOn.value = false
         strip?.let { getSystemService(WindowManager::class.java).removeView(it) }
         runCatching { unregisterReceiver(screen) }
         super.onDestroy()

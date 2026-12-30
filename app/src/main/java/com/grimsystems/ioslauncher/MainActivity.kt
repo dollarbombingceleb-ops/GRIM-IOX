@@ -215,6 +215,9 @@ class MainActivity : ComponentActivity() {
                         else -> Column {
                             if (!isDefault) T("Tap here to make this your home screen", 14, Color.White,
                                 modifier = Modifier.padding(16.dp, 4.dp).fillMaxWidth().liquid(14.dp).clickable { makeDefault() }.padding(12.dp))
+                            if (isDefault && !Hub.overlayOn.value) T("Tap to replace Android's Control Center: turn on iOS Launcher in Accessibility",
+                                14, Color.White, modifier = Modifier.padding(16.dp, 4.dp).fillMaxWidth().liquid(14.dp, 0.25f)
+                                    .clickable { system(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.padding(12.dp))
                             HomeScreen(byId, slots, dock, pager, editing, { editing = it }, ::saveSlots, ::open, ::menuFor,
                                 { search = true }, { control = true },
                                 { system(Intent(this@MainActivity, GrimsyActivity::class.java)) }) { Library(false) {} }

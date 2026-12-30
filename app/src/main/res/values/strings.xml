@@ -1,3 +1,3 @@
 <resources>
-    <string name="overlay_description">Shows the Dynamic Island, Control Center, Notification Center and lock screen over other apps. It does not read what is on your screen.</string>
+    <string name="overlay_description">Shows the Dynamic Island, Control Center, Notification Center and lock screen over other apps. It notices when Android opens its own notification shade, so it can show this one instead. It does not read your apps.</string>
 </resources>

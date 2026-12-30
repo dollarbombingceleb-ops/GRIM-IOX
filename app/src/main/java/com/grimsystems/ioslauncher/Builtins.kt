@@ -113,6 +113,10 @@ fun IosSettings(onClose: () -> Unit, onDefaultHome: () -> Unit) {
                 Group {
                     Item("⚙", Color(0xFF8E8E93), "General") { page = "General" }
                     Item("◎", Color(0xFF8E8E93), "Control Center & Dynamic Island") { context.open(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+                    var replace by remember { mutableStateOf(prefs.getBoolean("replaceShade", true)) }
+                    Item("▤", Color(0xFF8E8E93), "Replace Android's Shade", if (replace) "On" else "Off") {
+                        replace = !replace; prefs.edit().putBoolean("replaceShade", replace).apply()
+                    }
                     Item("☀", Color(0xFF0A84FF), "Display & Wallpaper") { page = "Display & Wallpaper" }
                     Item("🔒", Color(0xFF34C759), "Passcode", if (context.passcodeSet()) "On" else "Off") {
                         first = ""; entry = ""; message = ""; page = "Passcode"
