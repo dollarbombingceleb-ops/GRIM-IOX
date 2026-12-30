@@ -54,3 +54,38 @@ fun parse(input: String): Command {
     if (Regex("^\\d+(\\.\\d+)?([+−×÷]\\d+(\\.\\d+)?)+$").matches(sum)) return Command.Sum(evaluate(sum))
     return Command.Unknown
 }
+
+/** One home screen position: a single app, or a folder when it has a name. */
+data class Slot(val ids: List<String>, val folder: String? = null)
+
+/** Keeps the saved layout in step with what is installed, without disturbing the order. */
+fun reconcile(saved: List<Slot>, installed: List<String>, dock: List<String>): List<Slot> {
+    val available = installed.toMutableSet().apply { removeAll(dock.toSet()) }
+    val kept = saved.mapNotNull { slot ->
+        val ids = slot.ids.filter { available.remove(it) }
+        when {
+            ids.isEmpty() -> null
+            ids.size == 1 -> Slot(ids)
+            else -> Slot(ids, slot.folder ?: "Folder")
+        }
+    }
+    return kept + installed.filter { it in available }.map { Slot(listOf(it)) }
+}
+
+fun move(slots: List<Slot>, from: Int, to: Int): List<Slot> {
+    if (from !in slots.indices) return slots
+    val list = slots.toMutableList()
+    val item = list.removeAt(from)
+    list.add(to.coerceIn(0, list.size), item)
+    return list
+}
+
+/** Dropping one icon on another makes a folder, or adds to an existing one. Folders cannot nest. */
+fun merge(slots: List<Slot>, from: Int, onto: Int): List<Slot> {
+    if (from == onto || from !in slots.indices || onto !in slots.indices || slots[from].folder != null) return slots
+    val target = slots[onto]
+    val list = slots.toMutableList()
+    list[onto] = Slot(target.ids + slots[from].ids, target.folder ?: "Folder")
+    list.removeAt(from)
+    return list
+}

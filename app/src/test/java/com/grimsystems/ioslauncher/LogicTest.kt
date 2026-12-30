@@ -18,4 +18,13 @@ class LogicTest {
         assertEquals(hashPin("1234", "a"), hashPin("1234", "a"))
         assertNotEquals(hashPin("1234", "a"), hashPin("1235", "a"))
     }
+    private fun s(vararg ids: String) = Slot(ids.toList(), if (ids.size > 1) "Folder" else null)
+    @Test fun folders() {
+        val list = listOf(s("a"), s("b"), s("c"))
+        assertEquals(listOf(s("b", "a"), s("c")), merge(list, 0, 1))
+        assertEquals(list, merge(list, 1, 1))
+        assertEquals(listOf(s("b"), s("c"), s("a")), move(list, 0, 9))
+    }
+    @Test fun layoutFollowsInstalledApps() =
+        assertEquals(listOf(s("b"), s("d")), reconcile(listOf(s("a", "b"), s("c")), listOf("b", "c", "d"), listOf("c")))
 }

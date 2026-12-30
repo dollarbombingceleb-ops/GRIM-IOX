@@ -9,6 +9,9 @@ import androidx.activity.addCallback
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -24,6 +27,8 @@ import kotlinx.coroutines.delay
 
 /** An iOS-style passcode screen. It covers the phone but is not as strong as Android's own lock. */
 class LockActivity : ComponentActivity() {
+    private var torchOn = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
@@ -46,6 +51,16 @@ class LockActivity : ComponentActivity() {
         LaunchedEffect(opened) {
             if (opened) { delay(450); settingsPrefs().edit().putBoolean("locked", false).apply(); finish() }
         }
+        fun toggleTorch() {
+            runCatching {
+                val camera = getSystemService(android.hardware.camera2.CameraManager::class.java)
+                val id = camera.cameraIdList.first {
+                    camera.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+                torchOn = !torchOn
+                camera.setTorchMode(id, torchOn)
+            }
+        }
         fun digit(d: String) {
             if (wait > 0 || pin.length >= 4 || opened) return
             pin += d
@@ -66,13 +81,16 @@ class LockActivity : ComponentActivity() {
             if (!keypad) {
                 T(format("EEE d MMM"), 20, Color.White, FontWeight.SemiBold)
                 T(format("h:mm"), 96, Color.White, FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Hub.alerts.value.take(3).forEach {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).liquid(24.dp).padding(16.dp, 12.dp)) {
-                        T(it.app, 16, Color.White, FontWeight.SemiBold); T("Notification", 15, Color.LightGray)
+                Spacer(Modifier.height(12.dp))
+                LockStacks(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    LockButton("🔦") { toggleTorch() }
+                    LockButton("📷") {
+                        runCatching { startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE)) }
                     }
                 }
-                T("Swipe up to unlock", 15, Color.White, modifier = Modifier.clickable { keypad = true }.padding(20.dp))
+                T("Swipe up to unlock", 13, Color.White, modifier = Modifier.clickable { keypad = true }.padding(10.dp))
+                Box(Modifier.size(130.dp, 5.dp).background(Color.White, CircleShape))
             } else {
                 Spacer(Modifier.weight(0.5f))
                 T(if (wait > 0) "Try again in $wait s" else "Enter Passcode", 20, Color.White)
@@ -85,6 +103,40 @@ class LockActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Link("Emergency") { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) }
                     Link(if (pin.isEmpty()) "Cancel" else "Delete") { if (pin.isEmpty()) keypad = false else pin = pin.dropLast(1) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LockButton(icon: String, onClick: () -> Unit) =
+    Box(Modifier.size(54.dp).liquid(27.dp, 0.14f).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        T(icon, 22, Color.White)
+    }
+
+/** Notifications stacked by app at the bottom, as on iPhone. Contents stay hidden until unlocked. */
+@Composable
+private fun LockStacks(modifier: Modifier) {
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    val stacks = Hub.alerts.value.groupBy { it.app }.toList()
+    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(bottom = 12.dp)) {
+        stacks.forEach { (app, list) ->
+            val open = app in expanded
+            items(if (open) list else list.take(1), key = { it.key }) { alert ->
+                var drag by remember { mutableFloatStateOf(0f) }
+                Column(Modifier.offset { IntOffset(drag.toInt(), 0) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().liquid(24.dp, 0.14f).pointerInput(alert.key) {
+                        detectHorizontalDragGestures(onDragEnd = {
+                            if (kotlin.math.abs(drag) > 220f && alert.clearable) Hub.listener?.cancelNotification(alert.key) else drag = 0f
+                        }) { _, d -> drag += d }
+                    }.clickable { expanded = if (open) expanded - app else expanded + app }.padding(16.dp, 12.dp)) {
+                        T(app, 16, Color.White, FontWeight.SemiBold)
+                        T(if (!open && list.size > 1) "${list.size} Notifications" else "Notification", 15, Color.LightGray)
+                    }
+                    if (!open && list.size > 1) Box(Modifier.fillMaxWidth(0.92f).height(8.dp).liquid(8.dp, 0.1f))
+                    if (!open && list.size > 2) Box(Modifier.fillMaxWidth(0.84f).height(7.dp).liquid(8.dp, 0.07f))
                 }
             }
         }

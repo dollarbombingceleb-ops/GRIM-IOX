@@ -1,6 +1,14 @@
 package com.grimsystems.ioslauncher
 
+import android.app.ActivityOptions
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import androidx.compose.ui.geometry.Rect
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -40,10 +48,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.*
 
-private const val CALCULATOR = "builtin/calculator"
-private val BUILTINS = listOf(Triple(CALCULATOR, "Calculator", "="), Triple("builtin/notes", "Notes", "✎"),
+internal const val CALCULATOR = "builtin/calculator"
+internal val BUILTINS = listOf(Triple(CALCULATOR, "Calculator", "="), Triple("builtin/notes", "Notes", "✎"),
     Triple("builtin/settings", "Settings", "⚙"), Triple("builtin/grimsy", "Grimsy", "✦"))
-private val BUILTIN_COLORS = mapOf(CALCULATOR to Color(0xFFFF9F0A), "builtin/notes" to Color(0xFFFFC400),
+internal val BUILTIN_COLORS = mapOf(CALCULATOR to Color(0xFFFF9F0A), "builtin/notes" to Color(0xFFFFC400),
     "builtin/settings" to Color(0xFF8E8E93), "builtin/grimsy" to Color(0xFF8E44EC))
 data class App(val id: String, val label: String, val icon: ImageBitmap?)
 
@@ -51,6 +59,11 @@ class MainActivity : ComponentActivity() {
     private var apps by mutableStateOf<List<App>>(emptyList())
     private var dock by mutableStateOf<List<String>>(emptyList())
     private var homeSignal by mutableIntStateOf(0)
+    private var slots by mutableStateOf<List<Slot>>(emptyList())
+    private var stale = true
+    private val changes = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { stale = true; reload() }
+    }
     private var screen by mutableStateOf("")   // built-in app on show
     private var control by mutableStateOf(false)
     private var isDefault by mutableStateOf(true)
@@ -60,6 +73,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val filter = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply {
+            addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(this, changes, filter, ContextCompat.RECEIVER_EXPORTED)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -78,14 +95,20 @@ class MainActivity : ComponentActivity() {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         isDefault = packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == packageName
         if (passcodeSet() && prefs.getBoolean("locked", false)) system(Intent(this, LockActivity::class.java))
+        if (stale) reload()
+    }
+
+    private fun reload() {
+        stale = false
         scope.launch {
             apps = withContext(Dispatchers.Default) { loadApps() }
             dock = prefs.getString("dock", null)?.split("|")?.filter { it.isNotEmpty() } ?: defaultDock()
+            saveSlots(reconcile(savedSlots(), apps.map { it.id }, dock))
         }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); screen = intent.getStringExtra("screen") ?: ""; control = false; homeSignal++ }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { unregisterReceiver(changes); scope.cancel(); super.onDestroy() }
 
     private fun bitmap(d: Drawable) = d.toBitmap(144, 144).asImageBitmap()
 
@@ -107,19 +130,22 @@ class MainActivity : ComponentActivity() {
         apps.firstOrNull { ComponentName.unflattenFromString(it.id)?.packageName == pkg }?.id
     }.distinct()
 
-    private fun open(app: App) {
+    private fun open(app: App, from: Rect) {
         if (app.id == "builtin/grimsy") { system(Intent(this, GrimsyActivity::class.java)); return }
         if (app.id.startsWith("builtin/")) { screen = app.id.removePrefix("builtin/"); return }
+        val zoom = if (from.isEmpty) null else ActivityOptions.makeScaleUpAnimation(window.decorView,
+            from.left.toInt(), from.top.toInt(), from.width.toInt(), from.height.toInt()).toBundle()
         runCatching {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(ComponentName.unflattenFromString(app.id))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), zoom)
         }
     }
 
     private fun toggleDock(id: String) {
         dock = if (id in dock) dock - id else (dock + id).takeLast(4)
         prefs.edit().putString("dock", dock.joinToString("|")).apply()
+        saveSlots(reconcile(slots, apps.map { it.id }, dock))
     }
 
     private fun system(intent: Intent) { runCatching { startActivity(intent) } }
@@ -135,106 +161,68 @@ class MainActivity : ComponentActivity() {
         system(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
-    @OptIn(ExperimentalFoundationApi::class)
-    @Composable
-    private fun AppIcon(app: App, size: Int = 60, showLabel: Boolean = true) {
-        var menu by remember { mutableStateOf(false) }
-        Box {
-            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.combinedClickable(onClick = { open(app) }, onLongClick = { menu = true })) {
-                val shape = RoundedCornerShape((size * 0.27f).dp)
-                Box(Modifier.size(size.dp).shadow(6.dp, shape).clip(shape)
-                    .background(BUILTIN_COLORS[app.id] ?: Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
-                    if (app.icon != null) Image(app.icon, app.label, Modifier.fillMaxSize().scale(1.12f))
-                    else T(BUILTINS.firstOrNull { it.first == app.id }?.third ?: "", size / 2, Color.White, FontWeight.Bold)
-                    // Glass sheen and rim over every icon
-                    Box(Modifier.fillMaxSize()
-                        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.28f), 0.5f to Color.Transparent,
-                            1f to Color.White.copy(alpha = 0.08f)))
-                        .border(1.2.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.75f), Color.Transparent,
-                            Color.White.copy(alpha = 0.45f))), shape))
-                }
-                if (showLabel) T(app.label, 12, Color.White, modifier = Modifier.width((size + 16).dp).padding(top = 4.dp)
-                    .wrapContentWidth(), lines = 1)
-            }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(if (app.id in dock) "Remove from Dock" else "Add to Dock") },
-                    { toggleDock(app.id); menu = false })
-                val pkg = ComponentName.unflattenFromString(app.id)?.packageName
-                if (!app.id.startsWith("builtin/") && pkg != null) {
-                    DropdownMenuItem({ Text("App Info") }, { menu = false
-                        system(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))) })
-                    DropdownMenuItem({ Text("Delete App") }, { menu = false
-                        system(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null))) })
-                }
-            }
+    private fun saveSlots(list: List<Slot>) {
+        slots = list
+        val json = JSONArray()
+        list.forEach { json.put(JSONObject().put("n", it.folder ?: "").put("a", JSONArray(it.ids))) }
+        prefs.edit().putString("slots", json.toString()).apply()
+    }
+
+    private fun savedSlots(): List<Slot> = runCatching {
+        val json = JSONArray(prefs.getString("slots", "[]"))
+        List(json.length()) { i ->
+            val o = json.getJSONObject(i)
+            val ids = o.getJSONArray("a")
+            Slot(List(ids.length()) { ids.getString(it) }, o.getString("n").ifEmpty { null })
         }
+    }.getOrDefault(emptyList())
+
+    private fun menuFor(app: App): List<Menu> {
+        val list = mutableListOf(Menu(if (app.id in dock) "Remove from Dock" else "Add to Dock") { toggleDock(app.id) })
+        val pkg = ComponentName.unflattenFromString(app.id)?.packageName
+        if (!app.id.startsWith("builtin/") && pkg != null) {
+            list.add(Menu("App Info") { system(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))) })
+            list.add(Menu("Delete App") { system(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null))) })
+        }
+        return list
     }
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun Launcher() {
         var search by remember { mutableStateOf(false) }
-        val pages = remember(apps, dock) { apps.filter { it.id !in dock }.chunked(24) }
-        val pager = rememberPagerState { pages.size + 1 }     // last page is the App Library
-        LaunchedEffect(homeSignal) { search = false; if (homeSignal > 0) pager.animateScrollToPage(0) }
+        var editing by remember { mutableStateOf(false) }
+        val byId = remember(apps) { apps.associateBy { it.id } }
+        val count = (slots.size + 23) / 24
+        val pager = rememberPagerState { count + 1 }     // last page is the App Library
+        LaunchedEffect(homeSignal) { search = false; editing = false; if (homeSignal > 0) pager.animateScrollToPage(0) }
         BackHandler(true) { if (control) control = false else if (screen.isNotEmpty()) screen = "" else search = false }
 
         Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f))) {
-            // Pull down on the right of the status bar, or the right half of the home screen.
-            Box(Modifier.pointerInput(Unit) {
-                var drag = 0f
-                var right = false
-                detectVerticalDragGestures(onDragStart = { drag = 0f; right = it.x > size.width / 2 },
-                    onDragEnd = { if (drag > 30f && right) control = true }) { _, d -> drag += d }
-            }) { IosStatusBar() }
-            Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
-                when {
-                    screen == "calculator" -> Calculator()
-                    screen == "notes" -> Notes { screen = "" }
-                    screen == "settings" -> IosSettings({ screen = "" }) { makeDefault() }
-                    search -> Library(true) { search = false }
-                    else -> Column {
-                        if (!isDefault) T("Tap here to make this your home screen", 14, Color.White,
-                            modifier = Modifier.padding(16.dp, 4.dp).fillMaxWidth().glass(14.dp).clickable { makeDefault() }.padding(12.dp))
-                        HorizontalPager(pager, Modifier.weight(1f).pointerInput(Unit) {
-                            var drag = 0f
-                            var right = false
-                            detectVerticalDragGestures(onDragStart = { drag = 0f; right = it.x > size.width / 2 },
-                                onDragEnd = { if (drag > 120f) { if (right) control = true else search = true } }) { _, d -> drag += d }
-                        }) { page ->
-                            if (page == pages.size) Library(false) {} else Grid(pages[page])
-                        }
-                        T("⌕ Search", 13, Color.White, modifier = Modifier.align(Alignment.CenterHorizontally)
-                            .liquid(20.dp, 0.2f).clickable { search = true }.padding(16.dp, 6.dp))
-                        Row(Modifier.padding(12.dp, 10.dp).fillMaxWidth()
-                            .liquid(36.dp, 0.2f)
-                            .padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            dock.mapNotNull { id -> apps.firstOrNull { it.id == id } }.forEach { AppIcon(it, showLabel = false) }
-                        }
-                        Box(Modifier.fillMaxWidth().height(18.dp).pointerInput(Unit) {
-                            detectTapGestures(onDoubleTap = { system(Intent(this@MainActivity, GrimsyActivity::class.java)) })
-                        }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(130.dp, 5.dp).background(Color.White.copy(alpha = 0.8f), CircleShape))
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.pointerInput(Unit) {
+                    var drag = 0f
+                    var right = false
+                    detectVerticalDragGestures(onDragStart = { drag = 0f; right = it.x > size.width / 2 },
+                        onDragEnd = { if (drag > 30f && right) control = true }) { _, d -> drag += d }
+                }) { IosStatusBar() }
+                Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
+                    when {
+                        screen == "calculator" -> Calculator()
+                        screen == "notes" -> Notes { screen = "" }
+                        screen == "settings" -> IosSettings({ screen = "" }) { makeDefault() }
+                        search -> Library(true) { search = false }
+                        else -> Column {
+                            if (!isDefault) T("Tap here to make this your home screen", 14, Color.White,
+                                modifier = Modifier.padding(16.dp, 4.dp).fillMaxWidth().liquid(14.dp).clickable { makeDefault() }.padding(12.dp))
+                            HomeScreen(byId, slots, dock, pager, editing, { editing = it }, ::saveSlots, ::open, ::menuFor,
+                                { search = true }, { control = true },
+                                { system(Intent(this@MainActivity, GrimsyActivity::class.java)) }) { Library(false) {} }
                         }
                     }
                 }
             }
-        }
-        if (control) ControlCenter({ control = false }, { control = false; screen = "calculator" })
-        }
-    }
-
-    @Composable
-    private fun Grid(page: List<App>) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-            // Six equal rows of four, so the page fits any screen height.
-            for (row in 0 until 6) Row(Modifier.weight(1f).fillMaxWidth()) {
-                for (col in 0 until 4) Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    page.getOrNull(row * 4 + col)?.let { AppIcon(it, 56) }
-                }
-            }
+            if (control) ControlCenter({ control = false }, { control = false; screen = "calculator" })
         }
     }
 
@@ -242,18 +230,19 @@ class MainActivity : ComponentActivity() {
     private fun Library(searching: Boolean, onClose: () -> Unit) {
         var query by remember { mutableStateOf("") }
         val shown = apps.filter { it.label.contains(query, true) }
-        Column(Modifier.fillMaxSize().padding(12.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(30.dp)).liquid(30.dp, 0.1f).padding(12.dp)) {
+        Column(Modifier.fillMaxSize().padding(12.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(30.dp))
+            .liquid(30.dp, 0.1f).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(Color.White),
                     textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-                    modifier = Modifier.weight(1f).background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)).padding(14.dp, 10.dp),
+                    modifier = Modifier.weight(1f).liquid(16.dp).padding(14.dp, 10.dp),
                     decorationBox = { inner -> Box { if (query.isEmpty()) T("App Library", 18, Color.LightGray); inner() } })
                 if (searching) Link("Cancel", onClick = onClose)
             }
             LazyColumn(Modifier.padding(top = 8.dp)) {
                 items(shown, key = { it.id }) { app ->
-                    Row(Modifier.fillMaxWidth().clickable { open(app) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(app, 40, showLabel = false)
+                    Row(Modifier.fillMaxWidth().clickable { open(app, Rect.Zero) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Face(app, 42)
                         T(app.label, 17, Color.White, modifier = Modifier.padding(start = 14.dp))
                     }
                 }

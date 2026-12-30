@@ -30,9 +30,10 @@ fun Modifier.liquid(radius: Dp = 28.dp, tint: Float = 0.16f): Modifier {
 fun ComponentActivity.glassContent(content: @Composable () -> Unit) {
     enableEdgeToEdge()
     // Real background blur, on phones with Android 12+ that support it.
-    if (Build.VERSION.SDK_INT >= 31) {
+    val lowRam = getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
+    if (Build.VERSION.SDK_INT >= 31 && !lowRam) {
         window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        window.attributes = window.attributes.apply { blurBehindRadius = 60 }
+        window.attributes = window.attributes.apply { blurBehindRadius = 35 }
     }
     setContent {
         CompositionLocalProvider(LocalColors provides Dark) { MaterialTheme(darkColorScheme()) { content() } }
