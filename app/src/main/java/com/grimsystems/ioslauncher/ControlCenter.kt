@@ -78,7 +78,7 @@ fun ControlCenter(onClose: () -> Unit, onCalculator: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
         Row(Modifier.fillMaxWidth().height(160.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Android does not let apps flip these directly, so each opens the system panel.
-            Column(Modifier.weight(1f).fillMaxHeight().background(tile, RoundedCornerShape(34.dp)),
+            Column(Modifier.weight(1f).fillMaxHeight().liquid(36.dp),
                 verticalArrangement = Arrangement.SpaceEvenly) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Round("✈", 56) { context.start(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
@@ -91,7 +91,7 @@ fun ControlCenter(onClose: () -> Unit, onCalculator: () -> Unit) {
                     Round("ᛒ", 56, Color(0xFF0A84FF)) { context.start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().background(tile, RoundedCornerShape(34.dp)),
+            Column(Modifier.weight(1f).fillMaxHeight().liquid(36.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 T("Music", 17, Color.White, FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -125,7 +125,7 @@ fun ControlCenter(onClose: () -> Unit, onCalculator: () -> Unit) {
 
 @Composable
 private fun Round(label: String, size: Int, color: Color = tile, onClick: () -> Unit) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(color).border(0.7.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+    Box(Modifier.size(size.dp).clip(CircleShape).background(color).liquid((size / 2).dp, 0.02f)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         T(label, if (label.length > 2) 13 else 24, if (color == Color.White) Color.Black else Color.White, FontWeight.SemiBold)
     }
@@ -136,7 +136,7 @@ private fun Round(label: String, size: Int, color: Color = tile, onClick: () -> 
 private fun Slider(icon: String, value: Float, onChange: (Float) -> Unit) {
     val change by rememberUpdatedState(onChange)
     fun level(y: Float, height: Int) = (1f - y / height).coerceIn(0f, 1f)
-    Box(Modifier.width(78.dp).fillMaxHeight().clip(RoundedCornerShape(30.dp)).background(tile)
+    Box(Modifier.width(78.dp).fillMaxHeight().liquid(32.dp)
         .pointerInput(Unit) { detectTapGestures { change(level(it.y, size.height)) } }
         .pointerInput(Unit) { detectDragGestures { p, _ -> p.consume(); change(level(p.position.y, size.height)) } },
         contentAlignment = Alignment.BottomCenter) {
