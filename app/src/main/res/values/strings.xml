@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GRIM iOS Status Bar</string>
+    <string name="tile">GRIM Bar</string>
+    <string name="a11y_desc">Draws the GRIM status bar on top of Android\'s status bar. It does not read screen content, observe what you type, or perform taps or gestures.</string>
+</resources>
