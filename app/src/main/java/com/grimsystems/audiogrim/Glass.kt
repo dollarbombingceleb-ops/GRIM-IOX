@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -41,7 +41,7 @@ private val rim = Brush.linearGradient(
 /** Frosted pane with a light-catching rim. With [haze] it blurs what is behind (Android 12+). */
 fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), haze: HazeState? = null): Modifier {
     val clipped = clip(shape)
-    val body = if (haze != null) clipped.hazeEffect(
+    val body = if (haze != null) clipped.hazeChild(
         state = haze,
         style = HazeStyle(backgroundColor = Color.Black, tint = HazeTint(Color(0xFF22222C).copy(.55f)), blurRadius = 28.dp),
     ) else clipped.background(Color.White.copy(.07f))

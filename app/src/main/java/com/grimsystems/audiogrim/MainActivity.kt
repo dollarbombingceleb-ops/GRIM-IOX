@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.haze
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,7 +77,7 @@ fun App(model: PlayerModel = viewModel()) {
 
     Box(Modifier.fillMaxSize().background(Color(0xFF08080C))) {
         // Everything behind the glass is the blur source.
-        Box(Modifier.fillMaxSize().hazeSource(haze)) {
+        Box(Modifier.fillMaxSize().haze(haze)) {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Violet.copy(.35f), Color(0xFF08080C), Color(0xFF08080C), Accent.copy(.22f)))))
             when (tab) {
                 Tab.HOME -> HomeScreen(model, actions) { tab = Tab.PROFILE }
