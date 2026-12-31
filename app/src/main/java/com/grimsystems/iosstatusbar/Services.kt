@@ -27,11 +27,13 @@ object Engine {
         return list.split(':').any { ComponentName.unflattenFromString(it) == me }
     }
 
+    fun wanted(c: Context) = Prefs.enabled(c) || Prefs.island(c)
+
     /** Start whichever engine the granted permissions allow, or stop everything. */
     fun sync(c: Context) {
         NativeBar.init(c)
         val overlay = Intent(c, OverlayService::class.java)
-        if (Prefs.enabled(c) && !accessibilityOn(c) && Settings.canDrawOverlays(c)) {
+        if (wanted(c) && !accessibilityOn(c) && Settings.canDrawOverlays(c)) {
             runCatching { ContextCompat.startForegroundService(c, overlay) }
         } else {
             c.stopService(overlay)
@@ -41,11 +43,11 @@ object Engine {
 }
 
 class StatusBarAccessibilityService : AccessibilityService() {
-    private var controller: BarController? = null
+    private var host: Host? = null
 
     override fun onServiceConnected() {
         stopService(Intent(this, OverlayService::class.java))
-        controller = BarController(this, aboveSystemBar = true).also { it.start() }
+        host = Host(this, accessibility = true).also { it.start() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -53,51 +55,54 @@ class StatusBarAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        controller?.onConfigurationChanged(newConfig)
+        host?.onConfigurationChanged(newConfig)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        controller?.stop()
-        controller = null
+        host?.stop()
+        host = null
         return false
     }
 }
 
 class OverlayService : Service() {
-    private var controller: BarController? = null
+    private var host: Host? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) Prefs.setEnabled(this, false)
+        if (intent?.action == STOP) {
+            Prefs.setEnabled(this, false)
+            Prefs.setIsland(this, false)
+        }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("bar", "Status bar", NotificationManager.IMPORTANCE_MIN))
         val stop = PendingIntent.getService(this, 1, Intent(this, OverlayService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, "bar")
             .setSmallIcon(R.drawable.ic_bar)
-            .setContentTitle("GRIM status bar is running")
+            .setContentTitle("GRIM interface is running")
             .addAction(Notification.Action.Builder(null, "Turn off and restore", stop).build())
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, notification)
-        if (!Prefs.enabled(this) || !Settings.canDrawOverlays(this)) {
+        if (!Engine.wanted(this) || !Settings.canDrawOverlays(this)) {
             NativeBar.init(this)
             NativeBar.apply(false)
             stopSelf()
             return START_NOT_STICKY
         }
-        if (controller == null) controller = BarController(this, aboveSystemBar = false).also { it.start() }
+        if (host == null) host = Host(this, accessibility = false).also { it.start() }
         return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        controller?.onConfigurationChanged(newConfig)
+        host?.onConfigurationChanged(newConfig)
     }
 
     override fun onDestroy() {
-        controller?.stop()
-        controller = null
+        host?.stop()
+        host = null
         super.onDestroy()
     }
 

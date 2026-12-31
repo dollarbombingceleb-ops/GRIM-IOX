@@ -27,12 +27,13 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
     private var view: BarView? = null
     private var probe: View? = null
     private var fullscreen = false
+    var onFullscreen: (Boolean) -> Unit = {}
     private val monitor = DeviceMonitor(context) { view?.device = it }
     private val prefs = context.getSharedPreferences("grim", Context.MODE_PRIVATE)
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key != "hiddenBoot") {
             refresh()
-            if (key == "deepHide") syncNative()
+            if (key == "deepHide" || key == "enabled") syncNative()
         }
     }
     private val nativeListener: () -> Unit = { refresh() }
@@ -55,6 +56,7 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
                 Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT).forEach(::addAction)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        addProbe()
         refresh()
         syncNative()
     }
@@ -64,6 +66,8 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
         NativeBar.unlisten(nativeListener)
         runCatching { context.unregisterReceiver(receiver) }
         detach()
+        probe?.let { runCatching { wm.removeView(it) } }
+        probe = null
         // When the accessibility bar takes over from the overlay one, leave the icons hidden.
         val handingOver = !aboveSystemBar && Prefs.enabled(context) && Engine.accessibilityOn(context)
         if (!handingOver) NativeBar.apply(false)
@@ -85,15 +89,16 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
         }
         val nativeHidden = NativeBar.hidden ||
             (NativeBar.status(context) != ShizukuStatus.READY && !aboveSystemBar && Prefs.hiddenThisBoot(context))
-        // Underneath the system bar with native icons showing we would be invisible: draw nothing.
-        if (!aboveSystemBar && !nativeHidden) {
+        // Never cover Android's indicators with a strip: until they are confirmed hidden, draw nothing.
+        if (!nativeHidden) {
             detach()
             return
         }
         val wasMissing = view == null
         val v = view ?: attach() ?: return
-        v.settings = Prefs.load(context)
-        v.forceOpaque = !nativeHidden
+        val s = Prefs.load(context)
+        // The Island takes the middle, so the clock moves to the left.
+        v.settings = if (Prefs.island(context)) s.copy(timeCentered = false) else s
         v.visibility = if (fullscreen && v.settings.hideFullscreen) View.GONE else View.VISIBLE
         runCatching { wm.updateViewLayout(v, barParams()) }
         if (wasMissing) syncNative()
@@ -135,7 +140,6 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
             wm.addView(v, barParams())
             view = v
             monitor.start()
-            addProbe()
             v
         }.getOrNull()
     }
@@ -148,7 +152,7 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
             else @Suppress("DEPRECATION") (insets.systemWindowInsetTop == 0)
             if (full != fullscreen) {
                 fullscreen = full
-                p.post { refresh() }
+                p.post { refresh(); onFullscreen(full) }
             }
             insets
         }
@@ -160,9 +164,6 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
     private fun detach() {
         monitor.stop()
         view?.let { runCatching { wm.removeView(it) } }
-        probe?.let { runCatching { wm.removeView(it) } }
         view = null
-        probe = null
-        fullscreen = false
     }
 }

@@ -11,6 +11,25 @@ class LogicTest {
         assertFalse(Logic.nativeIconsHidden("Permission Denial"))
     }
 
+    @Test fun islandPriority() {
+        val music = Activity("m", Kind.MUSIC, "m")
+        val rec = Activity("r", Kind.RECORDING, "r")
+        val call = Activity("c", Kind.CALL, "c", expiresAt = 50)
+        assertEquals("c", Priority.pick(listOf(music, rec, call), 10)?.key)
+        assertEquals("r", Priority.pick(listOf(music, rec, call), 60)?.key)
+        assertNull(Priority.pick(emptyList(), 0))
+    }
+
+    @Test fun recorderDetection() {
+        assertTrue(Priority.isScreenRecorder("com.transsion.screenrecord", "x", "", true))
+        assertTrue(Priority.isScreenRecorder("com.android.systemui", "screen_record", "", true))
+        assertFalse(Priority.isScreenRecorder("com.transsion.screenrecord", "x", "Saved", false))
+        assertFalse(Priority.isScreenRecorder("com.example.voice", "rec", "Recording audio", true))
+        assertTrue(Priority.isCapturing("(a, uid=1): TYPE_SCREEN_CAPTURE"))
+        assertFalse(Priority.isCapturing("Media Projection: null"))
+        assertEquals("1:05", Priority.timer(65_000))
+    }
+
     @Test fun timeFormats() {
         assertEquals("HH:mm", Logic.timePattern(TimeFormat.H24, false))
         assertEquals("h:mm", Logic.timePattern(TimeFormat.H12, true))

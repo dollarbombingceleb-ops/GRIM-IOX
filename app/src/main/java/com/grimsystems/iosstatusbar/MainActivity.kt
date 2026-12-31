@@ -113,13 +113,13 @@ class MainActivity : ComponentActivity() {
                         }) { Text("Restore Android status bar now") }
                     }
 
+                    IslandSection()
                     Section("Preset") {
                         Choices(Preset.entries, settings.preset, ::presetName) { save(settings.withPreset(it)) }
                     }
                     Section("Appearance") {
                         Choices(Appearance.entries, settings.appearance, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { save(settings.copy(appearance = it)) }
                         Text("Auto follows the phone's light/dark theme. Android does not let an overlay see the colours behind it.", color = Color.Gray, fontSize = 13.sp)
-                        Slide("Background opacity", settings.backgroundOpacity, 0f..1f) { save(settings.copy(backgroundOpacity = it)) }
                     }
                     Section("Clock") {
                         Choices(TimeFormat.entries, settings.timeFormat, { mapOf(TimeFormat.SYSTEM to "System", TimeFormat.H12 to "12-hour", TimeFormat.H24 to "24-hour")[it]!! }) { save(settings.copy(timeFormat = it)) }
@@ -167,12 +167,48 @@ class MainActivity : ComponentActivity() {
         val overlay = Settings.canDrawOverlays(this)
         val shizuku = NativeBar.status(this) == ShizukuStatus.READY
         val mode = when {
-            a11y && shizuku -> "Full mode: GRIM bar on top, native icons hidden."
-            a11y -> "Cover mode: an opaque GRIM bar covers Android's bar. Add Shizuku for transparency."
-            overlay && shizuku -> "Shizuku mode: native icons hidden, GRIM bar drawn in their place."
-            else -> "Not possible yet: enable the Accessibility overlay, or Display over apps plus Shizuku."
+            shizuku && (a11y || overlay) -> "Ready: native icons are hidden and the GRIM bar takes their place."
+            NativeBar.hidden -> "Native icons hidden."
+            else -> "The GRIM bar stays off until Shizuku hides Android's icons, so you never see a black strip or doubled icons."
         }
         return if (NativeBar.message.isEmpty()) mode else "$mode\n${NativeBar.message}"
+    }
+
+    @Composable
+    private fun IslandSection() {
+        var on by remember(tick) { mutableStateOf(Prefs.island(this)) }
+        var report by remember { mutableStateOf("") }
+        fun turn(v: Boolean) {
+            on = v
+            Prefs.setIsland(this, v)
+            Engine.sync(this)
+        }
+        fun demo(kind: Kind, title: String, sub: String, level: Int = -1) {
+            if (!on) turn(true)
+            val now = System.currentTimeMillis()
+            Hub.put(Activity("preview", kind, title, sub, since = now - 1000, expiresAt = now + 8000,
+                expandedUntil = now + 3500, playing = kind == Kind.MUSIC, level = level))
+        }
+        Section("Dynamic Island") {
+            Toggle("Enable Dynamic Island", on, ::turn)
+            Text("Previews are samples shown for 8 seconds.", color = Color.Gray, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ demo(Kind.RECORDING, "Preview: recording", "") }) { Text("Record") }
+                OutlinedButton({ demo(Kind.MUSIC, "Preview track", "Sample artist") }) { Text("Music") }
+                OutlinedButton({ demo(Kind.CHARGE, "Preview: charging", "80%", 80) }) { Text("Charge") }
+            }
+            Step("Notification access (calls, music, alerts)", Access.notifications(this@MainActivity), "Allow") {
+                open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            Text("To record your screen with the Island in it, choose Entire screen, not A single app. Tapping works when the Accessibility overlay is on.", color = Color.Gray, fontSize = 13.sp)
+        }
+        Section("Troubleshooting") {
+            Text("Shizuku: ${NativeBar.status(this@MainActivity).name.lowercase().replace('_', ' ')}")
+            Text(NativeBar.message.ifEmpty { "No hide attempt yet." }, color = Color.Gray, fontSize = 13.sp)
+            if (report.isNotEmpty()) Text(report, fontSize = 12.sp)
+            OutlinedButton({ NativeBar.report { report = it } }) { Text("Check native bar flags") }
+            OutlinedButton({ Prefs.restart(this@MainActivity); Engine.sync(this@MainActivity) }) { Text("Restart interface") }
+        }
     }
 
     @Composable

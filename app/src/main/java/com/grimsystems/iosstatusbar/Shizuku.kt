@@ -75,6 +75,22 @@ object NativeBar {
         }
     }
 
+    fun capturing(result: (Boolean) -> Unit) {
+        val s = shell ?: return
+        io.execute {
+            val on = runCatching { s.capturing() }.getOrNull() ?: return@execute
+            main.post { result(on) }
+        }
+    }
+
+    fun report(result: (String) -> Unit) {
+        val s = shell ?: return result("Shizuku service not connected")
+        io.execute {
+            val r = runCatching { s.report() }.getOrElse { "Failed: ${it.message}" }
+            main.post { result(r) }
+        }
+    }
+
     /** Ask for the native icons to be hidden or restored. Safe to call repeatedly. */
     fun apply(hide: Boolean) {
         wanted = hide

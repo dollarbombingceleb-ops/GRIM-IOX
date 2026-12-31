@@ -10,12 +10,14 @@ iPhone-style replacement for the Android status bar. Android 10+ (`com.grimsyste
 5. Turn on **Enable GRIM status bar**. A "GRIM Bar" Quick Settings tile can be added to toggle it.
 
 ## Modes
-| Granted | Result |
-|---|---|
-| Accessibility + Shizuku | GRIM bar on top, native icons hidden, transparent background works |
-| Accessibility only | Opaque GRIM bar covers the native bar |
-| Display over apps + Shizuku | Native icons hidden, GRIM bar in their place; native bar returns on the lock screen |
-| Display over apps only | Not possible: Android draws app overlays under the status bar |
+The GRIM bar is always transparent. It appears only after Shizuku confirms Android's icons are hidden,
+and needs either the Accessibility overlay or Display over apps.
+
+## Dynamic Island (2.0)
+Calls, screen recording, notifications, music, charging and battery warnings, in that priority.
+Tapping needs the Accessibility overlay. Recording is detected from the recorder's notification
+(needs Notification access) or, with Shizuku, from the media projection service. Android 14 has no
+public API for this. The Island is captured in full-screen recordings, not single-app recordings.
 
 ## Restoring the Android status bar
 Turning the switch off, the tile, or "Restore" undoes everything. A Shizuku-side watchdog restores it

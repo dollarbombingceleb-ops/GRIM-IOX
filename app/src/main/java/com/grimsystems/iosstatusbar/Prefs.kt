@@ -22,7 +22,6 @@ data class BarSettings(
     val sidePadding: Float = 20f,
     val verticalOffset: Float = 0f,
     val spacing: Float = 5f,
-    val backgroundOpacity: Float = 0f,
     val animations: Boolean = true,
     val hideFullscreen: Boolean = true,
     val deepHide: Boolean = false,
@@ -58,7 +57,6 @@ object Prefs {
             sidePadding = p.getFloat("sidePadding", d.sidePadding),
             verticalOffset = p.getFloat("verticalOffset", d.verticalOffset),
             spacing = p.getFloat("spacing", d.spacing),
-            backgroundOpacity = p.getFloat("backgroundOpacity", d.backgroundOpacity),
             animations = p.getBoolean("animations", d.animations),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             deepHide = p.getBoolean("deepHide", d.deepHide),
@@ -73,13 +71,16 @@ object Prefs {
             .putBoolean("showCellular", s.showCellular).putBoolean("showNetworkType", s.showNetworkType)
             .putFloat("iconScale", s.iconScale).putFloat("textScale", s.textScale)
             .putFloat("sidePadding", s.sidePadding).putFloat("verticalOffset", s.verticalOffset)
-            .putFloat("spacing", s.spacing).putFloat("backgroundOpacity", s.backgroundOpacity)
+            .putFloat("spacing", s.spacing)
             .putBoolean("animations", s.animations).putBoolean("hideFullscreen", s.hideFullscreen)
             .putBoolean("deepHide", s.deepHide).apply()
     }
 
     fun enabled(c: Context) = sp(c).getBoolean("enabled", false)
     fun setEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean("enabled", v).apply()
+    fun island(c: Context) = sp(c).getBoolean("island", false)
+    fun setIsland(c: Context, v: Boolean) = sp(c).edit().putBoolean("island", v).apply()
+    fun restart(c: Context) = sp(c).edit().putLong("restart", System.nanoTime()).apply()
     fun onboarded(c: Context) = sp(c).getBoolean("onboarded", false)
     fun setOnboarded(c: Context) = sp(c).edit().putBoolean("onboarded", true).apply()
 

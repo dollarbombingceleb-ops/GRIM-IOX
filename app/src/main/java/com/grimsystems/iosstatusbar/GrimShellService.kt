@@ -62,6 +62,11 @@ class GrimShellService() : IGrimShell.Stub() {
         run("settings", "delete", "secure", BACKUP)
     }
 
+    override fun capturing(): Boolean = Priority.isCapturing(run("dumpsys", "media_projection"))
+
+    override fun report(): String = run("dumpsys", "statusbar").lines()
+        .filter { "mDisabled" in it }.joinToString("\n") { it.trim() }.ifEmpty { "no disable flags reported" }
+
     override fun destroy() {
         restore()
         exitProcess(0)

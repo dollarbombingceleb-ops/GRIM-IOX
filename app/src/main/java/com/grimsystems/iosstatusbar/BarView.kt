@@ -22,9 +22,6 @@ class BarView(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
     var device = DeviceState()
         set(v) { field = v; invalidate() }
-    /** When the native icons are still there the background must be opaque to cover them. */
-    var forceOpaque = false
-        set(v) { field = v; invalidate() }
 
     private val dp = resources.displayMetrics.density
     private val face = ResourcesCompat.getFont(context, R.font.inter_semibold)
@@ -50,12 +47,16 @@ class BarView(context: Context) : View(context) {
         val s = settings
         val dark = darkBar()
         val ink = if (dark) Color.WHITE else Color.BLACK
-        val alpha = if (forceOpaque) 255 else (s.backgroundOpacity * 255).toInt()
-        val base = if (dark) 0 else 255
-        canvas.drawColor(Color.argb(alpha, base, base, base))
+        // A faint halo keeps indicators readable on busy wallpapers without any background.
+        val halo = if (dark) 0x66000000 else 0x66FFFFFF
+        text.setShadowLayer(2 * dp, 0f, 0f, halo)
+        fill.setShadowLayer(2 * dp, 0f, 0f, halo)
 
         val cy = height / 2f + s.verticalOffset * dp
-        val pad = s.sidePadding * dp
+        // Keep clear of rounded screen corners.
+        val corner = if (android.os.Build.VERSION.SDK_INT >= 31)
+            rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0 else 0
+        val pad = maxOf(s.sidePadding * dp, corner * 0.35f)
         val gap = s.spacing * dp
         val u = dp * s.iconScale
 
