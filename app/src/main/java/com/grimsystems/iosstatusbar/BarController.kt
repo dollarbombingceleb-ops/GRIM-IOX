@@ -64,7 +64,9 @@ class BarController(private val context: Context, private val aboveSystemBar: Bo
         NativeBar.unlisten(nativeListener)
         runCatching { context.unregisterReceiver(receiver) }
         detach()
-        NativeBar.apply(false)
+        // When the accessibility bar takes over from the overlay one, leave the icons hidden.
+        val handingOver = !aboveSystemBar && Prefs.enabled(context) && Engine.accessibilityOn(context)
+        if (!handingOver) NativeBar.apply(false)
     }
 
     /** The lock screen covers a normal overlay, so give the native icons back while locked. */
