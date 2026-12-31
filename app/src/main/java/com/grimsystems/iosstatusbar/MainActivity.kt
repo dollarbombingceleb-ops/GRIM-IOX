@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         tick++
     }
@@ -178,12 +178,12 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Setup() {
         tick
-        val shizuku = NativeBar.status(this)
+        val shizuku = NativeBar.status(this@MainActivity)
         Section("Permissions") {
-            Step("1. Display over other apps", Settings.canDrawOverlays(this), "Allow") {
+            Step("1. Display over other apps", Settings.canDrawOverlays(this@MainActivity), "Allow") {
                 open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri))
             }
-            Step("2. Accessibility overlay (recommended)", Engine.accessibilityOn(this), "Open") {
+            Step("2. Accessibility overlay (recommended)", Engine.accessibilityOn(this@MainActivity), "Open") {
                 open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             Text("Only used to draw above Android's bar. It cannot read your screen. If Android says \"Restricted setting\", open App info, tap the three dots, Allow restricted settings.", color = Color.Gray, fontSize = 13.sp)
@@ -212,14 +212,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Compatibility() {
         tick
-        val s = NativeBar.status(this)
+        val s = NativeBar.status(this@MainActivity)
         fun yes(b: Boolean) = if (b) "Yes" else "No"
         Section("Compatibility check") {
             listOf(
                 "Manufacturer" to "${Build.MANUFACTURER} ${Build.MODEL}",
                 "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                "Overlay permission" to yes(Settings.canDrawOverlays(this)),
-                "Accessibility overlay" to yes(Engine.accessibilityOn(this)),
+                "Overlay permission" to yes(Settings.canDrawOverlays(this@MainActivity)),
+                "Accessibility overlay" to yes(Engine.accessibilityOn(this@MainActivity)),
                 "Shizuku installed" to yes(s != ShizukuStatus.NOT_INSTALLED),
                 "Shizuku running" to yes(s == ShizukuStatus.READY || s == ShizukuStatus.NOT_AUTHORISED),
                 "Shizuku authorised" to yes(s == ShizukuStatus.READY),
